@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>計算バトル RPG</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+    <style>
+        body { 
+            touch-action: manipulation; 
+            font-family: 'DotGothic16', sans-serif;
+            background-color: #000;
+            color: #fff;
+            user-select: none;
+        }
+        
+        .shake { animation: shake 0.2s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            0%, 100% { transform: translate3d(0, 0, 0); }
+            25% { transform: translate3d(8px, -4px, 0); }
+            50% { transform: translate3d(-8px, 4px, 0); }
+            75% { transform: translate3d(8px, 4px, 0); }
+        }
+
+        /* 目に優しいエフェクト用アニメーション */
+        .effect-mark { animation: effectMark 0.6s ease-out forwards; }
+        @keyframes effectMark {
+            0% { transform: scale(0.8); opacity: 0; }
+            20% { transform: scale(1.1); opacity: 0.8; }
+            100% { transform: scale(1); opacity: 0; }
+        }
+
+        .pop-text { animation: popText 0.5s steps(4, end) forwards; }
+        @keyframes popText {
+            0% { transform: translateY(10px); opacity: 0; }
+            20% { transform: translateY(0); opacity: 1; }
+            80% { transform: translateY(-10px); opacity: 1; }
+            100% { transform: translateY(-20px); opacity: 0; }
+        }
+
+        .hp-transition { transition: width 0.2s steps(10, end); }
+        .exp-transition { transition: width 1s linear; }
+        
+        .typing-cursor::after {
+            content: '_';
+            animation: blink 0.8s steps(2, start) infinite;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        /* レトロ風ボーダー */
+        .retro-border {
+            border: 4px solid #fff;
+            box-shadow: 4px 4px 0 #555;
+        }
+        .retro-btn {
+            border: 4px solid #fff;
+            border-bottom-width: 8px;
+            background-color: #333;
+            transition: all 0.1s;
+        }
+        .retro-btn:active:not(:disabled) {
+            border-bottom-width: 4px;
+            transform: translateY(4px);
+        }
+        .retro-btn:disabled {
+            opacity: 0.5;
+            border-color: #555;
+            color: #888;
+        }
+        /* テキストの縁取り */
+        .text-shadow {
+            text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden relative">
+
+    <!-- ダメージフラッシュ用レイヤーを目に優しいエフェクト表示用に変更 -->
+    <div id="flash-overlay" class="fixed inset-0 pointer-events-none z-[100] flex items-center justify-center">
+        <div id="effect-mark" class="text-[15rem] md:text-[20rem] font-bold opacity-0"></div>
+    </div>
+
+    <!-- メニュー画面 -->
+    <div id="menu-screen" class="fixed inset-0 bg-black z-50 flex flex-col items-center p-4 overflow-y-auto">
+        <h1 class="text-4xl md:text-6xl text-yellow-300 mb-8 text-center drop-shadow-[4px_4px_0_#f00] mt-auto pt-8">
+            <ruby>計算<rt>けいさん</rt></ruby>バトル RPG
+        </h1>
+        
+        <div class="bg-gray-900 p-4 md:p-6 w-full max-w-2xl retro-border mb-8">
+            <h2 class="text-xl md:text-2xl mb-4 md:mb-6 text-center text-blue-300 border-b-4 border-blue-300 pb-2"><ruby>設定<rt>せってい</rt></ruby></h2>
+            
+            <div class="grid grid-cols-2 gap-2 md:gap-6">
+                <!-- flex flex-col justify-end を追加して下揃えにする -->
+                <div class="min-w-0 flex flex-col justify-end">
+                    <label class="block text-xs md:text-lg text-gray-300 mb-1 md:mb-2"><ruby>難易度<rt>なんいど</rt></ruby></label>
+                    <select id="setting-difficulty" class="w-full bg-black border-2 md:border-4 border-white text-white p-2 md:p-3 text-xs md:text-lg outline-none cursor-pointer text-ellipsis overflow-hidden">
+                        <option value="add_no_carry">たしざん（くりあがり なし）</option>
+                        <option value="add_carry">たしざん（くりあがり あり）</option>
+                        <option value="sub_no_borrow">ひきざん（くりさがり なし）</option>
+                        <option value="sub_borrow">ひきざん（くりさがり あり）</option>
+                        <option value="mul">かけざん（1けた × 1けた : 0 ふくむ）</option>
+                        <option value="div">わりざん（九九(くく)の はんい）</option>
+                    </select>
+                </div>
+                
+                <!-- flex flex-col justify-end を追加して下揃えにする -->
+                <div class="min-w-0 flex flex-col justify-end">
+                    <label class="block text-xs md:text-lg text-gray-300 mb-1 md:mb-2">コンピューターの<ruby>強<rt>つよ</rt></ruby>さ</label>
+                    <select id="setting-ai-level" class="w-full bg-black border-2 md:border-4 border-white text-white p-2 md:p-3 text-xs md:text-lg outline-none cursor-pointer text-ellipsis overflow-hidden">
+                        <option value="1">Lv.1 (おそい / せいとうりつ:55%)</option>
+                        <option value="2">Lv.2 (おそい / せいとうりつ:60%)</option>
+                        <option value="3">Lv.3 (すこしおそい / せいとうりつ:65%)</option>
+                        <option value="4">Lv.4 (ふつう / せいとうりつ:70%)</option>
+                        <option value="5">Lv.5 (すこしはやい / せいとうりつ:75%)</option>
+                        <option value="6">Lv.6 (はやい / せいとうりつ:80%)</option>
+                        <option value="7">Lv.7 (かなりはやい / せいとうりつ:85%)</option>
+                        <option value="8">Lv.8 (じょうきゅうしゃ / せいとうりつ:90%)</option>
+                        <option value="9">Lv.9 (たつじん / せいとうりつ:95%)</option>
+                        <option value="10">Lv.10 (かみわざ / せいとうりつ:100%)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex flex-col gap-4 w-full max-w-2xl mb-auto pb-8">
+            <button id="btn-start-battle" class="w-full retro-btn bg-red-600 text-white text-3xl py-4 font-bold text-center">
+                スタート！ (START)
+            </button>
+            <div class="flex gap-4 w-full">
+                <button id="btn-open-status" class="flex-1 retro-btn text-white text-xl py-4 flex justify-center items-center gap-2 relative">
+                    <span>ステータス</span>
+                    <span id="menu-sp-badge" class="bg-red-500 text-white text-xs px-2 py-1 absolute top-2 right-2 hidden border-2 border-white animate-pulse">SP!</span>
+                </button>
+                <button id="btn-open-help" class="flex-1 retro-btn text-white text-xl py-4 flex justify-center items-center">
+                    <span><ruby>遊<rt>あそ</rt></ruby>びかた</span>
+                </button>
+            </div>
+            <!-- 追加: 復活の呪文ボタン -->
+            <button id="btn-open-spell" class="w-full retro-btn bg-purple-900 text-white text-xl py-4 flex justify-center items-center mt-2">
+                <span><ruby>復活<rt>ふっかつ</rt></ruby>のじゅもん (DATA)</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 遊び方画面 (モーダル) -->
+    <div id="help-modal" class="hidden fixed inset-0 bg-black bg-opacity-95 z-[60] flex items-center justify-center p-4 overflow-y-auto py-12">
+        <div class="bg-gray-900 p-6 w-full max-w-2xl retro-border relative my-auto">
+            <button id="btn-close-help" class="absolute -top-4 -right-4 bg-red-600 text-white border-4 border-white w-12 h-12 text-2xl flex items-center justify-center hover:scale-110 cursor-pointer">X</button>
+            
+            <h2 class="text-3xl text-yellow-300 mb-6 text-center"><ruby>遊<rt>あそ</rt></ruby>びかた</h2>
+            
+            <div class="space-y-6 text-lg leading-relaxed">
+                <section>
+                    <h3 class="text-xl text-blue-300 border-b-2 border-blue-300 mb-2">ルール</h3>
+                    <p>
+                        コンピューター と <ruby>計算<rt>けいさん</rt></ruby> で <ruby>勝負<rt>しょうぶ</rt></ruby> します。<br>
+                        もんだいの <ruby>答<rt>こた</rt></ruby>え を はやく <ruby>入力<rt>にゅうりょく</rt></ruby> すると、コンピューター に ダメージ をあたえられます。<br>
+                        コンピューター の HP（たいりょく）を 0 にしたら <ruby>勝<rt>か</rt></ruby>ち です！
+                    </p>
+                </section>
+
+                <section>
+                    <h3 class="text-xl text-blue-300 border-b-2 border-blue-300 mb-2">ステータス（きみの つよさ）</h3>
+                    <ul class="list-disc pl-6 space-y-2">
+                        <li><span class="text-green-400 font-bold">HP（たいりょく）:</span> これが 0 になると まけ になります。</li>
+                        <li><span class="text-red-400 font-bold">ATK（こうげきりょく）:</span> <ruby>正解<rt>せいかい</rt></ruby> したときに コンピューター に あたえる ダメージ が ふえます。</li>
+                        <li><span class="text-blue-400 font-bold">DEF（ぼうぎょりょく）:</span> コンピューター から うける ダメージ を へらす ことができます。</li>
+                        <li><span class="text-purple-400 font-bold">EVA（かいひりつ）:</span> コンピューター の こうげき を たまに よける ことができます。</li>
+                    </ul>
+                </section>
+                
+                <section>
+                    <h3 class="text-xl text-blue-300 border-b-2 border-blue-300 mb-2">レベルアップ！</h3>
+                    <p>
+                        バトル に <ruby>勝<rt>か</rt></ruby>つと、けいけんち（EXP）が もらえます。<br>
+                        レベル が あがると「SP」が もらえて、ステータス を つよく できます！
+                    </p>
+                </section>
+            </div>
+            
+            <button id="btn-close-help-bottom" class="w-full mt-8 retro-btn bg-blue-600 text-white py-4 text-2xl">
+                わかった！
+            </button>
+        </div>
+    </div>
+
+    <!-- ステータス画面 (モーダル) -->
+    <div id="status-modal" class="hidden fixed inset-0 bg-black bg-opacity-95 z-[60] flex items-center justify-center p-4 overflow-y-auto py-12">
+        <div class="bg-gray-900 p-6 w-full max-w-xl retro-border relative my-auto">
+            <button id="btn-close-status" class="absolute -top-4 -right-4 bg-red-600 text-white border-4 border-white w-12 h-12 text-2xl flex items-center justify-center hover:scale-110 cursor-pointer">X</button>
+            
+            <h2 class="text-3xl text-yellow-300 mb-6 text-center">ステータス (STATUS)</h2>
+            
+            <div class="flex justify-between mb-6 border-b-4 border-gray-600 pb-4">
+                <div class="text-2xl">Lv.<span id="stat-level" class="text-4xl text-white">1</span></div>
+                <div class="text-xl text-right text-gray-400">NEXT EXP<br><span id="stat-exp" class="text-2xl text-blue-300">0 / 100</span></div>
+            </div>
+
+            <div class="mb-4 text-xl text-center bg-blue-900 p-2 border-2 border-white">
+                <ruby>未<rt>み</rt></ruby><ruby>割<rt>わ</rt></ruby>り<ruby>振<rt>ふ</rt></ruby>り SP : <span id="stat-sp" class="text-3xl text-yellow-300">0</span>
+            </div>
+
+            <div class="space-y-4 text-xl">
+                <!-- 共通のステータス行ジェネレーター用コンテナ -->
+                <div id="status-rows-container"></div>
+            </div>
+            
+            <p class="text-sm md:text-base text-gray-400 mt-6 mb-4 text-center"><ruby>体力<rt>たいりょく</rt></ruby>:+10 / <ruby>攻撃力<rt>こうげきりょく</rt></ruby>:+2 / <ruby>防御力<rt>ぼうぎょりょく</rt></ruby>:+1 / <ruby>回避率<rt>かいひりつ</rt></ruby>:+0.5% (<ruby>最大<rt>さいだい</rt></ruby> 10%)</p>
+            
+            <button id="btn-save-status" class="w-full retro-btn bg-blue-600 text-white py-4 text-2xl disabled:opacity-50">
+                <ruby>決定<rt>けってい</rt></ruby>して<ruby>保存<rt>ほぞん</rt></ruby> (SAVE)
+            </button>
+        </div>
+    </div>
+
+    <!-- 復活の呪文画面 (モーダル) -->
+    <div id="spell-modal" class="hidden fixed inset-0 bg-black bg-opacity-95 z-[60] flex items-center justify-center p-4 overflow-y-auto py-12">
+        <div class="bg-gray-900 p-6 w-full max-w-2xl retro-border relative my-auto">
+            <button id="btn-close-spell" class="absolute -top-4 -right-4 bg-red-600 text-white border-4 border-white w-12 h-12 text-2xl flex items-center justify-center hover:scale-110 cursor-pointer">X</button>
+            
+            <h2 class="text-3xl text-yellow-300 mb-6 text-center">ふっかつのじゅもん</h2>
+            
+            <!-- 呪文を見る (セーブ) -->
+            <div class="mb-8 p-4 border-4 border-blue-500 bg-blue-900 bg-opacity-30">
+                <h3 class="text-xl md:text-2xl mb-2 text-blue-300">▼ じゅもん を みる（セーブ）</h3>
+                <p class="text-sm md:text-base text-gray-300 mb-4">この じゅもん を メモするか コピー してね。</p>
+                <div class="flex flex-col md:flex-row gap-2">
+                    <input type="text" id="spell-display" class="flex-1 bg-black border-2 border-white text-white p-3 text-xl md:text-2xl font-mono text-center" readonly>
+                    <button id="btn-copy-spell" class="retro-btn bg-gray-600 text-white px-6 py-3 md:py-0 text-xl">コピー</button>
+                </div>
+                <div id="copy-msg" class="text-green-400 text-sm md:text-base mt-2 h-6 hidden text-center md:text-left">コピーしました！</div>
+            </div>
+
+            <!-- 呪文を唱える (ロード) -->
+            <div class="p-4 border-4 border-red-500 bg-red-900 bg-opacity-30">
+                <h3 class="text-xl md:text-2xl mb-2 text-red-300">▼ じゅもん を となえる（ロード）</h3>
+                <p class="text-sm md:text-base text-gray-300 mb-4">もっている じゅもん を にゅうりょく してね。</p>
+                <input type="text" id="spell-input" class="w-full bg-black border-2 border-white text-white p-3 text-xl md:text-2xl font-mono text-center mb-4" placeholder="じゅもんをにゅうりょく">
+                <button id="btn-load-spell" class="w-full retro-btn bg-red-600 text-white py-4 text-2xl">となえる</button>
+                <div id="load-msg" class="text-red-400 text-base mt-2 h-6 text-center hidden">じゅもんが ちがいます</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- バトル画面 -->
+    <div id="battle-screen" class="flex-1 flex flex-col md:flex-row hidden w-full min-h-screen bg-gray-900">
+        
+        <!-- 左側：問題エリア (7割) -->
+        <div class="w-full md:w-[70%] flex flex-col border-b-4 md:border-b-0 md:border-r-4 border-white">
+            <!-- 上部：AIエリア -->
+            <div class="flex-1 flex flex-col md:flex-row border-b-4 border-white bg-[#300] min-h-[200px]">
+                <!-- AI 情報・HP -->
+                <div class="w-full md:w-1/3 p-4 flex flex-col justify-center border-b-4 md:border-b-0 md:border-r-4 border-white">
+                    <div class="flex justify-between items-end mb-2 text-red-300">
+                        <div class="text-xl">コンピューター [Lv.<span id="battle-ai-level">1</span>]</div>
+                        <div class="text-sm" id="battle-ai-hp-text">200/200</div>
+                    </div>
+                    <div class="w-full bg-black h-6 border-4 border-white relative">
+                        <div id="battle-ai-hp-bar" class="bg-red-500 h-full hp-transition w-full"></div>
+                    </div>
+                </div>
+                <!-- AI 問題 -->
+                <div class="w-full md:w-1/3 flex items-center justify-center p-4 border-b-4 md:border-b-0 md:border-r-4 border-white relative">
+                    <div class="absolute top-2 left-2 text-xs text-red-400">PROBLEM</div>
+                    <span id="ai-problem-text" class="text-5xl md:text-7xl text-gray-400">? + ?</span>
+                </div>
+                <!-- AI 入力 -->
+                <div class="w-full md:w-1/3 flex items-center justify-center p-4 relative">
+                    <div class="absolute top-2 left-2 text-xs text-red-400">ANSWER</div>
+                    <span id="ai-input-display" class="text-5xl md:text-7xl text-red-500 typing-cursor"></span>
+                </div>
+            </div>
+
+            <!-- 下部：プレイヤーエリア -->
+            <div class="flex-1 flex flex-col-reverse md:flex-row bg-[#003] min-h-[250px]">
+                <!-- Player 情報・HP -->
+                <div class="w-full md:w-1/3 p-4 flex flex-col justify-center border-t-4 md:border-t-0 md:border-r-4 border-white relative">
+                    <div class="absolute top-2 left-2 text-xs text-blue-400">PLAYER</div>
+                    <div class="flex justify-between items-end mb-2 text-blue-300 mt-4">
+                        <div class="text-xl">YOU [Lv.<span id="battle-player-level">1</span>]</div>
+                        <div class="text-sm" id="battle-player-hp-text">100/100</div>
+                    </div>
+                    <div class="w-full bg-black h-6 border-4 border-white relative">
+                        <div id="battle-player-hp-bar" class="bg-blue-500 h-full hp-transition w-full"></div>
+                    </div>
+                </div>
+                <!-- Player 問題 (フィードバックとコンボもここ) -->
+                <div class="w-full md:w-1/3 flex flex-col items-center justify-center p-4 border-t-4 md:border-t-0 md:border-r-4 border-white relative">
+                    <div class="absolute top-2 left-2 text-xs text-blue-400">PROBLEM</div>
+                    <span id="player-problem-text" class="text-5xl md:text-7xl text-white">? + ?</span>
+                    
+                    <!-- コンボ表示 (右上) -->
+                    <div id="combo-display" class="absolute top-4 right-4 text-xl text-yellow-400 opacity-0 transition-opacity text-right">
+                        <span id="combo-count" class="text-3xl">0</span> COMBO
+                    </div>
+                    
+                    <!-- フィードバックメッセージ (右下) -->
+                    <div id="feedback-msg" class="absolute bottom-4 right-4 text-3xl font-bold opacity-0 pointer-events-none text-right"></div>
+                </div>
+                <!-- Player 入力 -->
+                <div class="w-full md:w-1/3 flex items-center justify-center p-4 relative">
+                    <div class="absolute top-2 left-2 text-xs text-blue-400">ANSWER</div>
+                    <span id="player-input-display" class="text-5xl md:text-7xl text-blue-400 typing-cursor"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右側：テンキー (3割) -->
+        <div class="w-full md:w-[30%] bg-black p-4 z-20 flex flex-col justify-center min-h-[300px] border-t-4 md:border-t-0 border-white md:border-none relative">
+            <div class="w-full max-w-[300px] mx-auto flex flex-col gap-2 md:gap-4">
+                <div class="grid grid-cols-3 gap-2 md:gap-4">
+                    <!-- 1行目: 7 8 9 -->
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="7">7</button>
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="8">8</button>
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="9">9</button>
+                    
+                    <!-- 2行目: 4 5 6 -->
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="4">4</button>
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="5">5</button>
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="6">6</button>
+                    
+                    <!-- 3行目: 1 2 3 -->
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="1">1</button>
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="2">2</button>
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="3">3</button>
+
+                    <!-- 4行目: CLR 0 DEL -->
+                    <button id="btn-clear" class="retro-btn bg-red-900 text-red-200 text-lg md:text-xl font-bold py-4 md:py-6">CLR</button>
+                    <button class="numpad-btn retro-btn text-3xl md:text-5xl py-4 md:py-6" data-val="0">0</button>
+                    <button id="btn-del" class="retro-btn bg-gray-700 text-white text-lg md:text-xl font-bold py-4 md:py-6">&lt;DEL</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- カウントダウン画面 -->
+    <div id="countdown-overlay" class="hidden fixed inset-0 bg-black bg-opacity-80 z-[80] flex items-center justify-center pointer-events-none">
+        <div id="countdown-text" class="text-8xl md:text-[12rem] text-white font-bold drop-shadow-[0_0_20px_#fff]">3</div>
+    </div>
+
+    <!-- リザルト画面 -->
+    <!-- 変更: items-center は残し、justify-center を外して中身の上下に margin: auto をつける構成にする -->
+    <div id="result-overlay" class="hidden fixed inset-0 bg-black bg-opacity-95 z-40 flex flex-col items-center p-4 overflow-y-auto">
+        <h1 id="result-title" class="text-6xl md:text-8xl mb-4 text-center drop-shadow-[4px_4px_0_#000] mt-auto pt-8"></h1>
+        <div id="result-desc" class="text-2xl text-gray-300 mb-4 text-center"></div>
+        
+        <!-- AIからのポジティブコメント -->
+        <div id="result-ai-comment" class="text-lg md:text-xl text-green-400 mb-6 text-center bg-gray-900 p-3 border-2 border-green-500 rounded max-w-lg w-full hidden shadow-[4px_4px_0_#222]"></div>
+        
+        <!-- 戦闘記録UI -->
+        <div id="result-stats" class="w-full max-w-lg bg-gray-900 border-4 border-white p-4 mb-6 hidden text-lg md:text-xl shadow-[8px_8px_0_#222]">
+            <div class="text-yellow-300 text-center mb-4 border-b-4 border-gray-600 pb-2 text-2xl"><ruby>戦闘記録<rt>せんとうきろく</rt></ruby> (RECORD)</div>
+            <div class="flex justify-between mb-2">
+                <span class="text-gray-400"><ruby>計算<rt>けいさん</rt></ruby>スピード</span>
+                <span id="res-stat-speed" class="text-white">0.00 <ruby>秒<rt>びょう</rt></ruby>/<ruby>問<rt>もん</rt></ruby></span>
+            </div>
+            <div class="flex justify-between mb-2">
+                <span class="text-gray-400"><ruby>正確性<rt>せいかくせい</rt></ruby> (<ruby>正答率<rt>せいとうりつ</rt></ruby>)</span>
+                <span id="res-stat-acc" class="text-white">0%</span>
+            </div>
+            <div class="flex justify-between mb-2">
+                <span class="text-gray-400"><ruby>最大<rt>さいだい</rt></ruby>コンボ</span>
+                <span id="res-stat-combo" class="text-white">0</span>
+            </div>
+            <div class="flex justify-between mt-4 pt-4 border-t-4 border-gray-600 items-end">
+                <span class="text-blue-300 text-base md:text-lg"><ruby>互角<rt>ごかく</rt></ruby>のコンピューターレベル<ruby>目安<rt>めやす</rt></ruby><br><span class="text-xs md:text-sm text-gray-500">※<ruby>計算力<rt>けいさんりょく</rt></ruby>とステータスから<ruby>算出<rt>さんしゅつ</rt></ruby></span></span>
+                <span id="res-stat-rival" class="text-yellow-400 font-bold text-3xl">Lv.?</span>
+            </div>
+        </div>
+
+        <!-- 経験値バーUI -->
+        <div id="result-exp-container" class="w-full max-w-lg mb-12 hidden">
+            <div class="flex justify-between text-xl mb-2 text-blue-300">
+                <span id="result-exp-text">EXP GET!</span>
+                <span id="result-exp-numbers"></span>
+            </div>
+            <div class="w-full bg-gray-800 h-8 border-4 border-white relative">
+                <div id="result-exp-bar" class="bg-yellow-400 h-full w-0" style="transition: width 1s cubic-bezier(0.1, 0.7, 0.1, 1);"></div>
+                <div id="result-exp-progress-text" class="absolute inset-0 flex items-center justify-center text-sm md:text-base font-bold text-white text-shadow tracking-widest z-10">0 / 100</div>
+            </div>
+            <div id="level-up-msg" class="text-center text-3xl text-red-400 mt-4 h-10 blink hidden">
+                LEVEL UP!!
+            </div>
+        </div>
+        
+        <div class="flex gap-4 w-full max-w-lg mb-auto pb-8">
+            <button id="btn-back-menu" class="flex-1 retro-btn bg-gray-700 text-white py-4 text-xl">メニュー (MENU)</button>
+            <button id="btn-go-status" class="flex-1 retro-btn bg-blue-600 text-white py-4 text-xl hidden">ステータス (STATUS)</button>
+        </div>
+    </div>
+
+    <script>
+        // --- データ管理 ---
+        let playerStats = {
+            level: 1, exp: 0, sp: 0,
+            maxHp: 100, atk: 15, def: 0, eva: 0 // eva: 1pt = 0.5%
+        };
+
+        // ステータス割り振り用の一時変数
+        let tempAllocations = { hp: 0, atk: 0, def: 0, eva: 0 };
+        let availableSp = 0;
+
+        function loadStats() {
+            const saved = localStorage.getItem('aiMathBattleRetro');
+            if (saved) playerStats = { ...playerStats, ...JSON.parse(saved) };
+            updateMenuBadge();
+        }
+
+        function saveStats() {
+            localStorage.setItem('aiMathBattleRetro', JSON.stringify(playerStats));
+            updateMenuBadge();
+        }
+
+        function getNextExp(level) {
+            return level * 100 + Math.floor(Math.pow(level, 1.5) * 10);
+        }
+
+        function updateMenuBadge() {
+            const badge = document.getElementById('menu-sp-badge');
+            if (playerStats.sp > 0) badge.classList.remove('hidden');
+            else badge.classList.add('hidden');
+        }
+
+        // --- バトル状態管理 ---
+        let state = {
+            isPlaying: false,
+            playerHP: 0, aiHP: 0, aiMaxHP: 100, aiAtk: 10, aiLevel: 1, difficulty: 'add_no_carry', combo: 0,
+            
+            // プレイヤーとAIの問題を分離
+            playerAns: 0, playerInput: "",
+            aiAns: 0,
+            lastPlayerProbText: "",
+            lastAiProbText: ""
+        };
+
+        // バトルの記録用
+        let battleRecord = {
+            correctCount: 0,
+            missCount: 0,
+            maxCombo: 0,
+            totalAnswerTime: 0,
+            currentProbStart: 0
+        };
+
+        let aiTypingState = {
+            isActive: false, targetString: "", currentIndex: 0, timerId: null
+        };
+
+        // --- DOM要素 ---
+        const els = {
+            menu: document.getElementById('menu-screen'),
+            battle: document.getElementById('battle-screen'),
+            statusModal: document.getElementById('status-modal'),
+            helpModal: document.getElementById('help-modal'),
+            spellModal: document.getElementById('spell-modal'),
+            result: document.getElementById('result-overlay'),
+            flash: document.getElementById('flash-overlay'),
+            countdown: document.getElementById('countdown-overlay'),
+            countdownText: document.getElementById('countdown-text'),
+            
+            pProblem: document.getElementById('player-problem-text'),
+            pInput: document.getElementById('player-input-display'),
+            pHpBar: document.getElementById('battle-player-hp-bar'),
+            pHpText: document.getElementById('battle-player-hp-text'),
+            pLevel: document.getElementById('battle-player-level'),
+            
+            aProblem: document.getElementById('ai-problem-text'),
+            aInput: document.getElementById('ai-input-display'),
+            aHpBar: document.getElementById('battle-ai-hp-bar'),
+            aHpText: document.getElementById('battle-ai-hp-text'),
+            aLevel: document.getElementById('battle-ai-level'),
+            
+            feedback: document.getElementById('feedback-msg'),
+            comboDisp: document.getElementById('combo-display'),
+            comboCount: document.getElementById('combo-count'),
+            
+            resTitle: document.getElementById('result-title'),
+            resDesc: document.getElementById('result-desc'),
+            resAiComment: document.getElementById('result-ai-comment'),
+            resExpCont: document.getElementById('result-exp-container'),
+            resExpBar: document.getElementById('result-exp-bar'),
+            resExpNum: document.getElementById('result-exp-numbers'),
+            resExpProgressText: document.getElementById('result-exp-progress-text'),
+            lvlUpMsg: document.getElementById('level-up-msg'),
+            btnGoStatus: document.getElementById('btn-go-status')
+        };
+
+        // --- 初期化 ---
+        loadStats();
+
+        // --- イベントリスナー ---
+        document.getElementById('btn-open-status').addEventListener('click', openStatusModal);
+        document.getElementById('btn-close-status').addEventListener('click', () => els.statusModal.classList.add('hidden'));
+        document.getElementById('btn-start-battle').addEventListener('click', startBattle);
+        
+        document.getElementById('btn-open-help').addEventListener('click', () => els.helpModal.classList.remove('hidden'));
+        document.getElementById('btn-close-help').addEventListener('click', () => els.helpModal.classList.add('hidden'));
+        document.getElementById('btn-close-help-bottom').addEventListener('click', () => els.helpModal.classList.add('hidden'));
+        
+        // 追加: 復活の呪文のイベント
+        document.getElementById('btn-open-spell').addEventListener('click', openSpellModal);
+        document.getElementById('btn-close-spell').addEventListener('click', () => els.spellModal.classList.add('hidden'));
+        document.getElementById('btn-copy-spell').addEventListener('click', copySpell);
+        document.getElementById('btn-load-spell').addEventListener('click', loadSpellAction);
+
+        document.getElementById('btn-back-menu').addEventListener('click', () => {
+            els.result.classList.add('hidden'); els.battle.classList.add('hidden'); els.menu.classList.remove('hidden');
+            updateMenuBadge();
+        });
+        document.getElementById('btn-go-status').addEventListener('click', () => {
+            els.result.classList.add('hidden'); els.battle.classList.add('hidden'); els.menu.classList.remove('hidden');
+            openStatusModal();
+        });
+
+        document.querySelectorAll('.numpad-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => handleInput(e.target.dataset.val));
+        });
+        document.getElementById('btn-clear').addEventListener('click', () => {
+            if (!state.isPlaying) return; state.playerInput = ""; updatePInput();
+        });
+        document.getElementById('btn-del').addEventListener('click', () => {
+            if (!state.isPlaying) return; state.playerInput = state.playerInput.slice(0, -1); updatePInput();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (!state.isPlaying) return;
+            if (e.key >= '0' && e.key <= '9') handleInput(e.key);
+            else if (e.key === 'Backspace') { state.playerInput = state.playerInput.slice(0, -1); updatePInput(); }
+            else if (e.key === 'Escape' || e.key === 'Delete' || e.key.toLowerCase() === 'c') { state.playerInput = ""; updatePInput(); }
+        });
+
+        // --- ステータス割り振りロジック ---
+        function openStatusModal() {
+            // 一時変数の初期化
+            tempAllocations = { hp: 0, atk: 0, def: 0, eva: 0 };
+            availableSp = playerStats.sp;
+            renderStatusUI();
+            els.statusModal.classList.remove('hidden');
+        }
+
+        function renderStatusUI() {
+            document.getElementById('stat-level').textContent = playerStats.level;
+            document.getElementById('stat-exp').textContent = `${playerStats.exp} / ${getNextExp(playerStats.level)}`;
+            document.getElementById('stat-sp').textContent = availableSp;
+
+            const container = document.getElementById('status-rows-container');
+            container.innerHTML = ''; // クリア
+
+            const statsConfig = [
+                { id: 'hp', name: 'HP (<ruby>体力<rt>たいりょく</rt></ruby>)', current: playerStats.maxHp, added: tempAllocations.hp * 10, unit: '', maxCheck: false },
+                { id: 'atk', name: 'ATK (<ruby>攻撃力<rt>こうげきりょく</rt></ruby>)', current: playerStats.atk, added: tempAllocations.atk * 2, unit: '', maxCheck: false },
+                { id: 'def', name: 'DEF (<ruby>防御力<rt>ぼうぎょりょく</rt></ruby>)', current: playerStats.def, added: tempAllocations.def * 1, unit: '', maxCheck: false },
+                { id: 'eva', name: 'EVA (<ruby>回避率<rt>かいひりつ</rt></ruby>)', current: playerStats.eva * 0.5, added: tempAllocations.eva * 0.5, unit: '%', maxCheck: true, maxVal: 10 }
+            ];
+
+            let hasChanges = false;
+
+            statsConfig.forEach(s => {
+                if(tempAllocations[s.id] > 0) hasChanges = true;
+                
+                const totalVal = s.current + s.added;
+                const isMax = s.maxCheck && totalVal >= s.maxVal;
+                
+                // 行要素の作成
+                const row = document.createElement('div');
+                row.className = "flex items-center justify-between bg-gray-800 p-2 border-2 border-gray-600";
+                
+                let valHtml = `<span class="${s.added > 0 ? 'text-yellow-400' : 'text-white'}">${totalVal}${s.unit}</span>`;
+                if (s.added > 0) valHtml += `<span class="text-sm text-green-400 ml-2">(+${s.added}${s.unit})</span>`;
+                if (isMax) valHtml += `<span class="text-xs bg-red-600 px-1 ml-2 text-white">MAX</span>`;
+
+                row.innerHTML = `
+                    <div class="text-gray-300 w-36 text-sm md:text-base">${s.name}</div>
+                    <div class="flex-1 text-right mr-4">${valHtml}</div>
+                    <div class="flex gap-2">
+                        <button class="retro-btn bg-gray-600 text-white w-10 h-10 flex justify-center items-center ${tempAllocations[s.id] <= 0 ? 'opacity-50 pointer-events-none' : ''}" onclick="changeTempStat('${s.id}', -1)">-</button>
+                        <button class="retro-btn bg-gray-600 text-white w-10 h-10 flex justify-center items-center ${(availableSp <= 0 || isMax) ? 'opacity-50 pointer-events-none' : ''}" onclick="changeTempStat('${s.id}', 1)">+</button>
+                    </div>
+                `;
+                container.appendChild(row);
+            });
+
+            const saveBtn = document.getElementById('btn-save-status');
+            saveBtn.disabled = !hasChanges;
+            saveBtn.onclick = saveTempStats;
+        }
+
+        function changeTempStat(statId, delta) {
+            if (delta > 0 && availableSp > 0) {
+                tempAllocations[statId]++;
+                availableSp--;
+            } else if (delta < 0 && tempAllocations[statId] > 0) {
+                tempAllocations[statId]--;
+                availableSp++;
+            }
+            renderStatusUI();
+        }
+
+        function saveTempStats() {
+            playerStats.maxHp += tempAllocations.hp * 10;
+            playerStats.atk += tempAllocations.atk * 2;
+            playerStats.def += tempAllocations.def * 1;
+            playerStats.eva += tempAllocations.eva;
+            playerStats.sp = availableSp;
+            
+            saveStats();
+            
+            // UIをリセットして再描画
+            tempAllocations = { hp: 0, atk: 0, def: 0, eva: 0 };
+            renderStatusUI();
+            
+            // エフェクト
+            const btn = document.getElementById('btn-save-status');
+            btn.innerHTML = "<ruby>保存完了<rt>ほぞんかんりょう</rt></ruby>!";
+            btn.classList.replace('bg-blue-600', 'bg-green-600');
+            setTimeout(() => {
+                btn.innerHTML = "<ruby>決定<rt>けってい</rt></ruby>して<ruby>保存<rt>ほぞん</rt></ruby> (SAVE)";
+                btn.classList.replace('bg-green-600', 'bg-blue-600');
+            }, 1000);
+        }
+
+        // --- 復活の呪文ロジック ---
+        function generateSpell() {
+            // 各ステータスを16進数(小文字の英数字)に変換し、'x'で区切る
+            const data = [
+                playerStats.level, playerStats.exp, playerStats.sp,
+                playerStats.maxHp, playerStats.atk, playerStats.def, playerStats.eva
+            ];
+            return data.map(v => v.toString(16)).join('x');
+        }
+
+        function openSpellModal() {
+            document.getElementById('spell-display').value = generateSpell();
+            document.getElementById('spell-input').value = "";
+            document.getElementById('copy-msg').classList.add('hidden');
+            document.getElementById('load-msg').classList.add('hidden');
+            els.spellModal.classList.remove('hidden');
+        }
+
+        function copySpell() {
+            const spellInput = document.getElementById('spell-display');
+            spellInput.select();
+            spellInput.setSelectionRange(0, 99999); // スマホ対応
+            document.execCommand('copy');
+            
+            const msg = document.getElementById('copy-msg');
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 2000);
+            
+            // 選択状態を解除
+            window.getSelection().removeAllRanges();
+        }
+
+        function loadSpellAction() {
+            const spell = document.getElementById('spell-input').value.toLowerCase().trim();
+            const msg = document.getElementById('load-msg');
+            
+            // 'x'で分割して解析
+            const parts = spell.split('x');
+            if (parts.length === 7) {
+                const parsed = parts.map(v => parseInt(v, 16));
+                
+                // すべて正常な数字であれば適用
+                if (!parsed.some(isNaN)) {
+                    playerStats.level = parsed[0];
+                    playerStats.exp = parsed[1];
+                    playerStats.sp = parsed[2];
+                    playerStats.maxHp = parsed[3];
+                    playerStats.atk = parsed[4];
+                    playerStats.def = parsed[5];
+                    playerStats.eva = parsed[6];
+                    
+                    saveStats();
+                    
+                    msg.textContent = "ふっかつ しました！";
+                    msg.classList.replace('text-red-400', 'text-green-400');
+                    msg.classList.remove('hidden');
+                    
+                    setTimeout(() => {
+                        els.spellModal.classList.add('hidden');
+                    }, 1500);
+                    return;
+                }
+            }
+            
+            // 失敗時
+            msg.textContent = "じゅもんが ちがいます";
+            msg.classList.replace('text-green-400', 'text-red-400');
+            msg.classList.remove('hidden');
+        }
+
+        // --- バトルロジック ---
+        function startBattle() {
+            state.difficulty = document.getElementById('setting-difficulty').value;
+            state.aiLevel = parseInt(document.getElementById('setting-ai-level').value);
+
+            state.aiMaxHP = 50 + (state.aiLevel * 20);
+            state.aiAtk = 10 + (state.aiLevel * 4);
+
+            state.playerHP = playerStats.maxHp;
+            state.aiHP = state.aiMaxHP;
+            state.combo = 0;
+            state.playerInput = "";
+            state.isPlaying = false; // カウントダウン後にtrueにする
+            state.lastPlayerProbText = "";
+            state.lastAiProbText = "";
+
+            battleRecord = {
+                correctCount: 0,
+                missCount: 0,
+                maxCombo: 0,
+                totalAnswerTime: 0,
+                currentProbStart: 0
+            };
+
+            els.menu.classList.add('hidden');
+            els.battle.classList.remove('hidden');
+            els.pLevel.textContent = playerStats.level;
+            els.aLevel.textContent = state.aiLevel;
+            updateHpUI();
+            updateComboUI();
+            
+            els.pInput.textContent = "";
+            els.aInput.textContent = "";
+            els.pProblem.textContent = "READY";
+            els.aProblem.textContent = "READY";
+
+            startCountdown();
+        }
+
+        function startCountdown() {
+            els.countdown.classList.remove('hidden');
+            let count = 3;
+            els.countdownText.textContent = count;
+            els.countdownText.className = "text-8xl md:text-[12rem] text-white font-bold drop-shadow-[0_0_20px_#fff] pop-text";
+            
+            let countInterval = setInterval(() => {
+                count--;
+                els.countdownText.style.animation = 'none';
+                void els.countdownText.offsetWidth;
+                els.countdownText.style.animation = null;
+                
+                if (count > 0) {
+                    els.countdownText.textContent = count;
+                } else if (count === 0) {
+                    els.countdownText.textContent = "START!";
+                    els.countdownText.classList.add('text-red-500', 'drop-shadow-[0_0_20px_#f00]');
+                    els.countdownText.classList.remove('text-white', 'drop-shadow-[0_0_20px_#fff]');
+                } else {
+                    clearInterval(countInterval);
+                    els.countdown.classList.add('hidden');
+                    state.isPlaying = true;
+                    // それぞれに問題を生成
+                    generatePlayerProblem();
+                    generateAiProblem();
+                }
+            }, 1000);
+        }
+
+        function createProblemLogic(diff) {
+            let num1, num2, ans, op = "+";
+            switch (diff) {
+                case 'add_no_carry':
+                    num1 = Math.floor(Math.random() * 8) + 1;
+                    num2 = Math.floor(Math.random() * (9 - num1)) + 1;
+                    ans = num1 + num2; break;
+                case 'add_carry':
+                    num1 = Math.floor(Math.random() * 8) + 2; 
+                    let min2 = 10 - num1;
+                    num2 = Math.floor(Math.random() * (10 - min2)) + min2;
+                    ans = num1 + num2; break;
+                case 'sub_no_borrow':
+                    // くりさがりなし (1桁 - 1桁)
+                    num1 = Math.floor(Math.random() * 9) + 1; // 1~9
+                    num2 = Math.floor(Math.random() * num1) + 1; // 1~num1
+                    op = "-"; ans = num1 - num2; break;
+                case 'sub_borrow':
+                    // くりさがりあり (10~18 - 1桁)
+                    num1 = Math.floor(Math.random() * 9) + 10; // 10~18
+                    let ones = num1 % 10;
+                    num2 = Math.floor(Math.random() * (9 - ones)) + ones + 1; // 1の位より大きい1桁を引く
+                    op = "-"; ans = num1 - num2; break;
+                case 'mul':
+                    num1 = Math.floor(Math.random() * 10); num2 = Math.floor(Math.random() * 10);
+                    op = "×"; ans = num1 * num2; break;
+                case 'div':
+                    num2 = Math.floor(Math.random() * 9) + 1; ans = Math.floor(Math.random() * 9) + 1;
+                    num1 = num2 * ans; op = "÷"; break;
+            }
+            return { text: `${num1} ${op} ${num2}`, ans: ans };
+        }
+
+        function generatePlayerProblem() {
+            if(!state.isPlaying) return;
+            
+            let p;
+            do {
+                p = createProblemLogic(state.difficulty);
+            } while (p.text === state.lastPlayerProbText);
+            
+            state.lastPlayerProbText = p.text;
+            els.pProblem.textContent = p.text;
+            state.playerAns = p.ans;
+            state.playerInput = "";
+            updatePInput();
+            
+            // 時間計測開始
+            battleRecord.currentProbStart = performance.now();
+        }
+
+        function generateAiProblem() {
+            if(!state.isPlaying) return;
+            
+            let p;
+            do {
+                p = createProblemLogic(state.difficulty);
+            } while (p.text === state.lastAiProbText);
+            
+            state.lastAiProbText = p.text;
+            els.aProblem.textContent = p.text;
+            state.aiAns = p.ans;
+            els.aInput.textContent = "";
+            startAiTurn();
+        }
+
+        // --- AIロジック ---
+        function startAiTurn() {
+            clearTimeout(aiTypingState.timerId);
+            if(!state.isPlaying) return;
+
+            let thinkTime = Math.max(200, 2500 - (state.aiLevel * 200));
+            let typeSpeed = Math.max(100, 1000 - (state.aiLevel * 90));
+            let accuracy = Math.min(100, 50 + (state.aiLevel * 5));
+
+            let isCorrect = (Math.random() * 100) < accuracy;
+            let ansStr = state.aiAns.toString();
+            
+            if(isCorrect) {
+                aiTypingState.targetString = ansStr;
+            } else {
+                let diff = Math.floor(Math.random() * 5) + 1;
+                let wrongAns = Math.random() > 0.5 ? state.aiAns + diff : Math.abs(state.aiAns - diff);
+                aiTypingState.targetString = wrongAns.toString();
+            }
+            
+            aiTypingState.currentIndex = 0;
+            aiTypingState.isActive = true;
+            
+            aiTypingState.timerId = setTimeout(() => typeAiChar(typeSpeed), thinkTime);
+        }
+
+        function typeAiChar(typeSpeed) {
+            if(!state.isPlaying || !aiTypingState.isActive) return;
+            
+            let currentStr = aiTypingState.targetString.substring(0, aiTypingState.currentIndex + 1);
+            els.aInput.textContent = currentStr;
+            aiTypingState.currentIndex++;
+            
+            if(aiTypingState.currentIndex >= aiTypingState.targetString.length) {
+                aiTypingState.isActive = false;
+                setTimeout(() => checkAiAnswer(aiTypingState.targetString), 300);
+            } else {
+                aiTypingState.timerId = setTimeout(() => typeAiChar(typeSpeed), typeSpeed);
+            }
+        }
+
+        function checkAiAnswer(aiAnsStr) {
+            if(!state.isPlaying) return;
+            if(parseInt(aiAnsStr) === state.aiAns) {
+                aiAttack();
+            } else {
+                els.aInput.textContent = "MISS";
+                
+                // コンピューターのミスによるダメージ (5ダメージ)
+                state.aiHP -= 5;
+                if (state.aiHP < 0) state.aiHP = 0;
+                updateHpUI();
+                
+                if (state.aiHP <= 0) {
+                    setTimeout(() => endGame(true), 300); // ミスによる自滅でプレイヤーの勝利
+                } else {
+                    setTimeout(() => generateAiProblem(), 800); // 間違えたら新しい問題
+                }
+            }
+        }
+
+        // --- プレイヤー入力 ---
+        function handleInput(val) {
+            if (!state.isPlaying) return;
+            
+            const ansStr = state.playerAns.toString();
+            if (state.playerInput.length >= ansStr.length) return;
+
+            state.playerInput += val;
+            updatePInput();
+
+            if (state.playerInput.length === ansStr.length) {
+                const numInput = parseInt(state.playerInput, 10);
+                if (numInput === state.playerAns) playerAttack();
+                else playerMiss();
+            }
+        }
+
+        function updatePInput() { els.pInput.textContent = state.playerInput; }
+
+        // --- 攻撃処理 ---
+        function playerAttack() {
+            // 記録の更新
+            battleRecord.correctCount++;
+            battleRecord.totalAnswerTime += (performance.now() - battleRecord.currentProbStart);
+
+            triggerFlash('flash-white');
+            state.combo++; updateComboUI();
+            
+            battleRecord.maxCombo = Math.max(battleRecord.maxCombo, state.combo);
+
+            let comboBonus = 1 + Math.min(0.5, state.combo * 0.05);
+            let damage = Math.floor(playerStats.atk * comboBonus);
+            
+            state.aiHP -= damage;
+            if (state.aiHP < 0) state.aiHP = 0;
+            
+            showFeedback(`HIT! ${damage} DMG`, 'text-blue-300');
+            updateHpUI();
+
+            if (state.aiHP <= 0) endGame(true);
+            else generatePlayerProblem(); // プレイヤーの問題だけ更新
+        }
+
+        function playerMiss() {
+            // ミスの記録
+            battleRecord.missCount++;
+
+            state.combo = 0; updateComboUI();
+            shakeElement(document.body);
+            showFeedback('MISS!!', 'text-red-500');
+            
+            // プレイヤーのミスによるダメージ (5ダメージ)
+            triggerFlash('flash-red');
+            state.playerHP -= 5;
+            if (state.playerHP < 0) state.playerHP = 0;
+            updateHpUI();
+
+            if (state.playerHP <= 0) {
+                setTimeout(() => endGame(false), 400); // ミスによる自滅でゲームオーバー
+            } else {
+                setTimeout(() => { state.playerInput = ""; updatePInput(); }, 400);
+            }
+        }
+
+        function aiAttack() {
+            const evaRate = (playerStats.eva * 0.5) / 100;
+            if(Math.random() < evaRate) {
+                triggerFlash('flash-blue');
+                showFeedback('DODGE!', 'text-blue-300');
+                generateAiProblem(); // AIの問題だけ更新
+                return;
+            }
+
+            triggerFlash('flash-red');
+            shakeElement(document.body);
+
+            let damage = state.aiAtk - playerStats.def;
+            if(damage < 1) damage = 1;
+
+            state.playerHP -= damage;
+            if (state.playerHP < 0) state.playerHP = 0;
+
+            state.combo = 0; updateComboUI();
+            updateHpUI();
+            
+            if (state.playerHP <= 0) endGame(false);
+            else generateAiProblem(); // AIの問題更新
+        }
+
+        // --- UI更新 ---
+        function updateHpUI() {
+            els.pHpText.textContent = `${Math.floor(state.playerHP)}/${playerStats.maxHp}`;
+            els.pHpBar.style.width = `${(state.playerHP / playerStats.maxHp) * 100}%`;
+            els.pHpBar.className = `h-full hp-transition w-full ${state.playerHP < playerStats.maxHp * 0.3 ? 'bg-red-500' : 'bg-blue-500'}`;
+
+            els.aHpText.textContent = `${Math.floor(state.aiHP)}/${state.aiMaxHP}`;
+            els.aHpBar.style.width = `${(state.aiHP / state.aiMaxHP) * 100}%`;
+        }
+
+        function updateComboUI() {
+            els.comboCount.textContent = state.combo;
+            if (state.combo >= 2) els.comboDisp.classList.remove('opacity-0');
+            else els.comboDisp.classList.add('opacity-0');
+        }
+
+        function triggerFlash(type) {
+            const mark = document.getElementById('effect-mark');
+            // アニメーションのリセット
+            mark.className = 'text-[15rem] md:text-[20rem] font-bold opacity-0';
+            void mark.offsetWidth;
+            
+            if (type === 'flash-white') {
+                // 正解 (〇マーク)
+                mark.textContent = '〇';
+                mark.className = 'text-[15rem] md:text-[20rem] font-bold text-green-400 drop-shadow-[0_0_20px_#0f0] effect-mark';
+            } else if (type === 'flash-red') {
+                // ミス・被弾 (✕マーク)
+                mark.textContent = '✕';
+                mark.className = 'text-[15rem] md:text-[20rem] font-bold text-red-500 drop-shadow-[0_0_20px_#f00] effect-mark';
+            } else if (type === 'flash-blue') {
+                // 回避 (避マーク)
+                mark.textContent = '避';
+                mark.className = 'text-[10rem] md:text-[15rem] font-bold text-blue-400 drop-shadow-[0_0_20px_#00f] effect-mark';
+            }
+        }
+
+        function shakeElement(el) {
+            el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+        }
+
+        function showFeedback(txt, cls) {
+            els.feedback.textContent = txt;
+            els.feedback.className = `absolute bottom-4 right-4 text-2xl md:text-4xl font-bold pop-text text-right ${cls}`;
+            els.feedback.style.animation = 'none'; void els.feedback.offsetWidth; els.feedback.style.animation = null;
+        }
+
+        // --- AIポジティブコメント生成 ---
+        function getAiComment(isWin, combo, accuracy) {
+            const comments = [];
+            if (isWin) {
+                if (accuracy === 100) comments.push("<ruby>完璧<rt>かんぺき</rt></ruby>な<ruby>計算<rt>けいさん</rt></ruby>だ！きみの<ruby>頭脳<rt>ずのう</rt></ruby>に<ruby>脱帽<rt>だつぼう</rt></ruby>だよ。");
+                if (combo >= 10) comments.push(`<ruby>怒涛<rt>どとう</rt></ruby>の${combo}コンボ！<ruby>見事<rt>みごと</rt></ruby>な<ruby>集中力<rt>しゅうちゅうりょく</rt></ruby>だったね。`);
+                comments.push("<ruby>素晴<rt>すば</rt></ruby>らしいスピードだ！<ruby>次<rt>つぎ</rt></ruby>もその<ruby>調子<rt>ちょうし</rt></ruby>で<ruby>頼<rt>たの</rt></ruby>むよ。");
+                comments.push("<ruby>見事<rt>みごと</rt></ruby>な<ruby>勝利<rt>しょうり</rt></ruby>だ！<ruby>着実<rt>ちゃくじつ</rt></ruby>に<ruby>力<rt>ちから</rt></ruby>がついているね。");
+                comments.push("きみの<ruby>成長<rt>せいちょう</rt></ruby>スピードには<ruby>驚<rt>おどろ</rt></ruby>かされるばかりだよ！");
+                comments.push("その<ruby>調子<rt>ちょうし</rt></ruby>だ！きみならもっと<ruby>上<rt>うえ</rt></ruby>のレベルでも<ruby>通用<rt>つうよう</rt></ruby>するぞ！");
+            } else {
+                comments.push("<ruby>惜<rt>お</rt></ruby>しかったね！でも<ruby>確実<rt>かくじつ</rt></ruby>に<ruby>上達<rt>じょうたつ</rt></ruby>しているよ。");
+                comments.push("<ruby>諦<rt>あきら</rt></ruby>めない<ruby>心<rt>こころ</rt></ruby>が<ruby>大事<rt>だいじ</rt></ruby>だ。<ruby>次<rt>つぎ</rt></ruby>はきっと<ruby>勝<rt>か</rt></ruby>てる！");
+                comments.push("<ruby>失敗<rt>しっぱい</rt></ruby>は<ruby>成功<rt>せいこう</rt></ruby>の<ruby>基<rt>もと</rt></ruby>。ステータスを<ruby>強化<rt>きょうか</rt></ruby>してまたおいで！");
+                comments.push("<ruby>良<rt>よ</rt></ruby>い<ruby>勝負<rt>しょうぶ</rt></ruby>だった！きみのポテンシャルはこんなもんじゃないはずだ。");
+                comments.push("<ruby>計算<rt>けいさん</rt></ruby>スピードは<ruby>上<rt>あ</rt></ruby>がってきている。<ruby>次<rt>つぎ</rt></ruby>は<ruby>正確性<rt>せいかくせい</rt></ruby>を<ruby>意識<rt>いしき</rt></ruby>してみよう！");
+            }
+            return comments[Math.floor(Math.random() * comments.length)];
+        }
+
+        // --- リザルト処理 ---
+        function endGame(isWin) {
+            state.isPlaying = false;
+            aiTypingState.isActive = false; clearTimeout(aiTypingState.timerId);
+
+            els.result.classList.remove('hidden');
+            els.resExpCont.classList.add('hidden');
+            els.btnGoStatus.classList.add('hidden');
+            els.lvlUpMsg.classList.add('hidden');
+            els.resAiComment.classList.add('hidden');
+            els.resExpBar.style.width = '0%';
+            els.resExpBar.style.transition = 'none';
+            
+            // 記録の計算と表示
+            let avgSpeed = battleRecord.correctCount > 0 ? (battleRecord.totalAnswerTime / battleRecord.correctCount) / 1000 : 0;
+            let accuracy = battleRecord.correctCount + battleRecord.missCount > 0 ? 
+                (battleRecord.correctCount / (battleRecord.correctCount + battleRecord.missCount)) * 100 : 0;
+            
+            let rivalLevel = calculateRivalLevel(avgSpeed, accuracy);
+
+            document.getElementById('result-stats').classList.remove('hidden');
+            document.getElementById('res-stat-speed').innerHTML = avgSpeed > 0 ? `${avgSpeed.toFixed(2)} <ruby>秒<rt>びょう</rt></ruby>/<ruby>問<rt>もん</rt></ruby>` : "- <ruby>秒<rt>びょう</rt></ruby>/<ruby>問<rt>もん</rt></ruby>";
+            document.getElementById('res-stat-acc').textContent = `${Math.round(accuracy)}%`;
+            document.getElementById('res-stat-combo').textContent = battleRecord.maxCombo;
+            document.getElementById('res-stat-rival').textContent = `Lv.${rivalLevel}`;
+            
+            // AIコメントの表示
+            els.resAiComment.innerHTML = `「${getAiComment(isWin, battleRecord.maxCombo, accuracy)}」`;
+            els.resAiComment.classList.remove('hidden');
+
+            if (isWin) {
+                els.resTitle.textContent = "YOU WIN!!";
+                els.resTitle.className = "text-6xl md:text-8xl mb-8 text-center text-yellow-400 drop-shadow-[4px_4px_0_#f00]";
+                els.resDesc.innerHTML = `Lv.${state.aiLevel} のコンピューターを<ruby>撃破<rt>げきは</rt></ruby>！`;
+                
+                let diffMult = 1;
+                if(state.difficulty.includes('carry') || state.difficulty.includes('borrow')) diffMult = 1.2;
+                if(state.difficulty === 'mul' || state.difficulty === 'div') diffMult = 1.5;
+                let getExp = Math.floor(50 * diffMult + (state.aiLevel * 20));
+                
+                setTimeout(() => processExpGain(getExp), 500);
+
+            } else {
+                els.resTitle.textContent = "YOU LOSE";
+                els.resTitle.className = "text-6xl md:text-8xl mb-8 text-center text-red-500 drop-shadow-[4px_4px_0_#fff]";
+                els.resDesc.innerHTML = "コンピューターに<ruby>敗北<rt>はいぼく</rt></ruby>した...";
+            }
+        }
+
+        function processExpGain(gainedExp) {
+            els.resExpCont.classList.remove('hidden');
+            
+            let currentLvl = playerStats.level;
+            let currentExp = playerStats.exp;
+            let targetExp = currentExp + gainedExp;
+            
+            let nextReqExp = getNextExp(currentLvl);
+            
+            els.resExpNum.textContent = `+${gainedExp}`;
+            
+            // 初期のバー位置とテキスト
+            els.resExpBar.style.width = `${(currentExp / nextReqExp) * 100}%`;
+            els.resExpProgressText.textContent = `${currentExp} / ${nextReqExp}`;
+            
+            // アニメーション開始
+            setTimeout(() => {
+                els.resExpBar.style.transition = 'width 1s cubic-bezier(0.1, 0.7, 0.1, 1)';
+                
+                if (targetExp >= nextReqExp) {
+                    // レベルアップする場合
+                    els.resExpBar.style.width = '100%';
+                    els.resExpProgressText.textContent = `${nextReqExp} / ${nextReqExp}`;
+                    
+                    setTimeout(() => {
+                        // 実際のステータス更新
+                        playerStats.exp = targetExp - nextReqExp;
+                        playerStats.level++;
+                        playerStats.sp += 3;
+                        saveStats();
+                        
+                        els.lvlUpMsg.classList.remove('hidden');
+                        els.btnGoStatus.classList.remove('hidden'); // ステータス画面への導線表示
+                        
+                        // 残りのEXPを反映 (簡易的に即時反映)
+                        els.resExpBar.style.transition = 'none';
+                        els.resExpBar.style.width = '0%';
+                        let newNext = getNextExp(playerStats.level);
+                        els.resExpProgressText.textContent = `0 / ${newNext}`;
+
+                        setTimeout(() => {
+                            els.resExpBar.style.transition = 'width 0.5s ease-out';
+                            els.resExpBar.style.width = `${(playerStats.exp / newNext) * 100}%`;
+                            els.resExpProgressText.textContent = `${playerStats.exp} / ${newNext}`;
+                        }, 50);
+
+                    }, 1000); // バーが右端に到達した頃
+                    
+                } else {
+                    // レベルアップしない場合
+                    playerStats.exp = targetExp;
+                    saveStats();
+                    els.resExpBar.style.width = `${(targetExp / nextReqExp) * 100}%`;
+                    els.resExpProgressText.textContent = `${targetExp} / ${nextReqExp}`;
+                }
+            }, 100);
+        }
+
+        // 互角のAIレベルを算出する関数
+        function calculateRivalLevel(pSpeedSec, pAccPercent) {
+            if (pSpeedSec === 0) return 1; // 1問も解けなかった場合
+            
+            // プレイヤーの推定DPS (Damage Per Second) を算出
+            let pExpectedTime = pSpeedSec / (pAccPercent / 100); // ミスを考慮した1問あたりの期待時間
+            let pAvgDamage = playerStats.atk * (1 + (pAccPercent / 100) * 0.25); // 正確性が高いほどコンボボーナスが乗ると仮定
+            let pDps = pAvgDamage / pExpectedTime;
+            
+            let bestLevel = 1;
+            let minDiff = Infinity;
+            
+            // 各AIレベル(1~10)の対プレイヤーDPSを計算して比較
+            for (let i = 1; i <= 10; i++) {
+                let aiMaxHP = 50 + (i * 20);
+                let aiThinkTime = Math.max(200, 2500 - (i * 200)) / 1000;
+                let aiTypeSpeed = Math.max(100, 1000 - (i * 90)) / 1000;
+                let aiExpectedTime = aiThinkTime + (aiTypeSpeed * 2); // 答えの入力を平均2文字と仮定
+                
+                let aiAccuracy = Math.min(100, 50 + (i * 5)) / 100;
+                let aiRawAtk = 10 + (i * 4);
+                
+                // プレイヤーの防御力と回避率を考慮したAIの平均ダメージ
+                let aiAvgDamage = Math.max(1, aiRawAtk - playerStats.def);
+                let hitRate = 1 - ((playerStats.eva * 0.5) / 100);
+                
+                let aiDps = (aiAvgDamage * aiAccuracy * hitRate) / aiExpectedTime;
+                
+                // プレイヤーとAIの勝利にかかる時間ベースでの勝率予測 (10回中7回勝てる = 0.7)
+                let pWinSpeed = pDps / aiMaxHP;
+                let aiWinSpeed = aiDps / playerStats.maxHp;
+                let estimatedWinRate = pWinSpeed / (pWinSpeed + aiWinSpeed);
+                
+                // 推定勝率が0.7に一番近いレベルを探す
+                let diff = Math.abs(estimatedWinRate - 0.7);
+                if (diff < minDiff) {
+                    minDiff = diff;
+                    bestLevel = i;
+                }
+            }
+            return bestLevel;
+        }
+    </script>
+</body>
+</html>
